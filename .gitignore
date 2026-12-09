@@ -13,3 +13,6 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# mutmut: copied/mutated tree, results and cache all live here
+mutants/

@@ -150,6 +150,24 @@ uv venv && uv pip install -e ".[test,dev]"
 `scripts/check_harness.py <switchboard-eval checkout>` checks that this package still makes exactly the decisions
 that were measured. Python 3.11-3.14, ovos-core 3.7+ (OVOS-PIPELINE-1, INTENT-4).
 
+### Mutation testing
+
+[mutmut](https://github.com/boxed/mutmut) changes the code one small edit at a time and runs the tests. A mutant
+that survives is a change no test notices. Config is `[tool.mutmut]` in `pyproject.toml`; the work tree is
+`mutants/` (gitignored).
+
+```sh
+.venv/bin/mutmut run "ovos_switchboard.adapters.bus_registry.*"   # one module; no argument = whole package
+.venv/bin/mutmut results                                          # survivors (and other non-killed mutants)
+.venv/bin/mutmut show <mutant name>                               # the diff of one mutant
+.venv/bin/mutmut browse                                           # interactive viewer
+```
+
+Mutant names are `<module>.x_<function>__mutmut_<n>` (methods: `xǁ<Class>ǁ<method>`). Survivors in code that
+is not run under test, such as `add_ocp_templates` without `ocp_pipeline` installed, show gaps in coverage, not
+weak assertions. The `Mutation Testing` workflow runs weekly and on demand (its `scope` input takes the same
+globs). It reports survivors in the job summary and in the `mutation-report` artifact. It does not gate PRs.
+
 ## License
 
 Apache-2.0
