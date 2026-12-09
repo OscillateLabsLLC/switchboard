@@ -87,9 +87,9 @@ def bus_fixture():
 
 
 @pytest.fixture(autouse=True)
-def no_installed_core(monkeypatch):
+def no_installed_workshop(monkeypatch):
     """Tests choose their intent API themselves: `intent_api` "auto" must not depend on the stack under test."""
-    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_core_version", lambda: None)
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_workshop_version", lambda: None)
 
 
 @pytest.fixture(autouse=True)

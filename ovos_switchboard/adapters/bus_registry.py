@@ -44,6 +44,9 @@ class IntentRegistry:
             "ovos.intent.register.keyword": self._on_register,
             "ovos.intent.deregister": self._on_deregister,
             "ovos.skill.deregister": self._on_skill_deregister,
+            # ovos-workshop 9 sends only this on shutdown. ovos-bus-client 2 repeats it as ovos.skill.deregister;
+            # older ones do not, and then nothing else would drop an unloaded skill's intents.
+            "detach_skill": self._on_skill_deregister,
             "ovos.intent.enable": self._on_enable_disable,
             "ovos.intent.disable": self._on_enable_disable,
         } if subscribe else {}

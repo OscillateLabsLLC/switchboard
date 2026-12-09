@@ -82,10 +82,11 @@ Switchboard is. To make the announcement wait, add `"switchboard"` to the boot-f
 
 ## Stable ovos-core 2.1
 
-Switchboard also runs on stable ovos-core 2.1 with ovos-workshop 7. That core has no INTENT-4 bus API, so
-Switchboard reads the registrations that skills send to Adapt and Padatious (`register_vocab`, `register_intent`,
-`padatious:register_intent`, `detach_intent`, `detach_skill`). The steps, their order and every decision rule are
-the same. `intent_api` `auto` selects this when the installed ovos-core is older than 3.7.
+Switchboard also runs on stable ovos-core 2.1 with ovos-workshop 7. Skills on that ovos-workshop do not send
+INTENT-4 registrations, so Switchboard reads what they send to Adapt and Padatious (`register_vocab`,
+`register_intent`, `padatious:register_intent`, `detach_intent`, `detach_skill`). The steps, their order and every
+decision rule are the same. `intent_api` `auto` selects this when the installed ovos-workshop is older than 9.
+ovos-workshop 9 sends INTENT-4 registrations with every ovos-core it runs on, so `auto` selects INTENT-4 there.
 
 What is different on 2.1:
 
@@ -118,7 +119,7 @@ override the shared `mode`.
 | shared | `delegate_skills` | `["ocp"]` | skills whose own pipeline step must handle them |
 | shared | `wake_phrases` | the listener's active hotwords | stripped from the start of an utterance before matching |
 | shared | `bus_timeout_s` | 10 | each startup query to ovos-core |
-| shared | `intent_api` | `auto` | how skills' intents are heard: `intent4` (ovos-core 3.7+), `legacy` (the Adapt and Padatious topics, for ovos-core 2.1) or `auto` (`legacy` when the installed ovos-core is older than 3.7). Never set `legacy` on ovos-core 3.7: its skills send both, and the legacy topics carry less |
+| shared | `intent_api` | `auto` | how skills' intents are heard: `intent4` (ovos-workshop 9+), `legacy` (the Adapt and Padatious topics, for ovos-core 2.1 with ovos-workshop 7) or `auto` (`legacy` when the installed ovos-workshop is older than 9, otherwise `intent4`). Never set `legacy` with ovos-workshop 9: its skills send both, and the legacy topics carry less |
 | shared | `echo_window_s` | 60 | how recent the assistant's speech must be to count as an echo |
 | shared | `speech_history_s`, `speech_lines_max` | 600, 64 | how much of the assistant's speech is kept per session |
 | shared | `record_ttl_s`, `records_max` | 30, 64 | per-utterance bookkeeping; keep `record_ttl_s` above the longest pipeline round |

@@ -1,4 +1,4 @@
-"""ovos-core before 3.7 (stable 2.x): intents arrive on the Adapt and Padatious topics, not the INTENT-4 ones."""
+"""ovos-workshop before 9 (stable ovos-core 2.x): intents arrive on the Adapt and Padatious topics, not INTENT-4."""
 import importlib.util
 import sys
 import time
@@ -22,9 +22,9 @@ from conftest import (
 from ovos_switchboard.adapters.bus_registry import IntentRegistry
 from ovos_switchboard.adapters.legacy_registry import (
     LegacyIntentSource,
-    core_lacks_intent_api,
-    installed_core_version,
+    installed_workshop_version,
     loaded_skills,
+    workshop_lacks_intent_api,
 )
 from ovos_switchboard.ovos.runtime import Settings, SwitchboardRuntime
 from ovos_switchboard.ovos.steps import ExactStep
@@ -33,8 +33,9 @@ from test_steps import DOUBLECHECK, HANGUP, run_pipeline
 
 LAMP_SKILL = HA  # the schema maps this skill's turn.on, so its slot is extracted
 LAMP_SKILL_FILE = Path(__file__).parent / "fixtures" / "lamp_skill" / "skill.py"
-on_legacy_stack = pytest.mark.skipif(not core_lacks_intent_api(installed_core_version()),
-                                     reason="needs an installed ovos-core older than 3.7 (the stable 2.x stack)")
+on_legacy_stack = pytest.mark.skipif(not workshop_lacks_intent_api(installed_workshop_version()),
+                                     reason="needs an installed ovos-workshop older than 9 (the stable 2.x stack)")
+with_workshop = pytest.mark.skipif(installed_workshop_version() is None, reason="needs an installed ovos-workshop")
 
 
 @pytest.fixture(name="legacy")
@@ -48,6 +49,22 @@ def legacy_runtime(bus, tmp_path, **settings):
     return SwitchboardRuntime(bus, Settings(**{"mode": "active", "intent_api": "legacy", "retrain_debounce_s": 3600,
                                                "decision_log_path": str(tmp_path / "decisions.jsonl"), **settings}),
                               dialog_lines=lambda lang, exclude=(): DIALOG_LINES, start=False)
+
+
+class LogSpy:
+    """Stands in for the runtime's LOG: the formatted lines, per level."""
+    def __init__(self):
+        self.lines = {"info": [], "warning": [], "error": []}
+
+    def __getattr__(self, level):
+        return lambda text, *args: self.lines.setdefault(level, []).append(text % args)
+
+
+@pytest.fixture(name="log")
+def log_fixture(monkeypatch):
+    spy = LogSpy()
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.LOG", spy)
+    return spy.lines
 
 
 def comparable(definitions):
@@ -135,20 +152,35 @@ def test_reloaded_skill_drops_vocabulary_it_no_longer_ships(bus, legacy):
     assert legacy.registry.definitions()[WEATHER][0]["definition"]["vocab"]["weather"] == ["climate"]
 
 
-@pytest.mark.parametrize("core_version, lacks", [("2.1.1", True), ("3.6.9", True), ("0.2.3", True),
-                                                 ("3.7.0a1", False), ("3.7.27a1", False), ("10.0.0", False),
-                                                 (None, False)])
-def test_cores_before_3_7_lack_the_intent_api(core_version, lacks):
-    assert core_lacks_intent_api(core_version) is lacks
+@pytest.mark.parametrize("workshop_version, lacks", [("7.0.6", True), ("8.0.0", True), ("0.1.7", True),
+                                                     ("9.0.0", False), ("9.10.20a1", False), ("10.0.0", False),
+                                                     (None, False)])
+def test_workshop_before_9_lacks_the_intent_api(workshop_version, lacks):
+    assert workshop_lacks_intent_api(workshop_version) is lacks
 
 
-@pytest.mark.parametrize("core_version, legacy", [("2.1.1", True), ("3.7.27a1", False), (None, False)])
-def test_auto_picks_the_intent_api_from_the_installed_core(bus, tmp_path, monkeypatch, core_version, legacy):
+@pytest.mark.parametrize("core_version, workshop_version, legacy", [
+    ("2.1.1", "7.0.6", True),
+    ("3.6.0", "9.10.20a1", False),  # an alpha core before the INTENT-4 manifest still gets ovos-workshop 9
+    ("3.7.27a1", "9.10.20a1", False),
+    (None, None, False)])
+def test_auto_picks_the_intent_api_from_the_installed_workshop(bus, tmp_path, monkeypatch, core_version,
+                                                               workshop_version, legacy):
+    """ovos-workshop decides which topics skills send; ovos-core's version says nothing about it."""
     monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_core_version", lambda: core_version)
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_workshop_version", lambda: workshop_version)
     rt = legacy_runtime(bus, tmp_path, intent_api="auto")
     (register_all_legacy if legacy else register_all)(bus)
     rt.shutdown()
     assert HA in rt.registry.definitions()
+
+
+def test_startup_log_says_which_intent_api_was_chosen_and_why(bus, tmp_path, monkeypatch, log):
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_core_version", lambda: "2.1.1")
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_workshop_version", lambda: "7.0.6")
+    legacy_runtime(bus, tmp_path, intent_api="auto").shutdown()
+    assert log["info"] == ["switchboard hears intents on the legacy Adapt and Padatious topics "
+                           "(intent_api auto; ovos-core 2.1.1, ovos-workshop 7.0.6)"]
 
 
 def test_unknown_intent_api_is_rejected():
@@ -223,7 +255,7 @@ def lamp_skill_fixture(bus, tmp_path, monkeypatch):
     """Starts the runtime first, as ovos-core loads pipeline plugins before skills."""
     for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
         monkeypatch.setenv(var, str(tmp_path / "xdg"))
-    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_core_version", installed_core_version)
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_workshop_version", installed_workshop_version)
     rt = SwitchboardRuntime(bus, Settings(mode="active", retrain_debounce_s=3600, decision_log=False), start=False)
     spec = importlib.util.spec_from_file_location("lamp_skill", LAMP_SKILL_FILE)
     module = importlib.util.module_from_spec(spec)
@@ -266,8 +298,11 @@ def test_real_skill_handles_what_the_exact_step_dispatches(lamp_skill):
     assert skill.handled == (("turn.on", "desk lamp"),)
 
 
-@on_legacy_stack
+@with_workshop
 def test_real_skill_shutdown_removes_its_intents(lamp_skill):
+    """Also on ovos-workshop 9 without ovos-core's manifest: nothing there turns detach_skill into
+    ovos.skill.deregister."""
     rt, skill = lamp_skill
+    assert LAMP_SKILL in rt.registry.definitions()
     skill.default_shutdown()
     assert LAMP_SKILL not in rt.registry.definitions()

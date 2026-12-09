@@ -20,6 +20,7 @@ from ovos_switchboard.adapters.legacy_registry import (
     INTENT_APIS,
     LegacyIntentSource,
     installed_core_version,
+    installed_workshop_version,
     loaded_skills,
     uses_legacy_topics,
 )
@@ -48,6 +49,7 @@ OUTCOME_TOPICS = ("ovos.intent.matched", "ovos.intent.unmatched", "complete_inte
 SKILLS_INITIALIZED = "mycroft.skills.initialized"
 SKILLS_IS_READY = "mycroft.skills.is_ready"
 SWITCHBOARD_IS_READY = "mycroft.switchboard.is_ready"  # add "switchboard" to boot-finished's ready_settings
+NOT_INSTALLED = "not installed"
 
 
 @dataclass(frozen=True)
@@ -74,7 +76,7 @@ class Settings:  # pylint: disable=too-many-instance-attributes  # one field per
     # OCP's handlers need match data only OCP's matcher adds ("media_type"), so ocp:play crashed when we dispatched.
     delegate_skills: tuple = ("ocp",)
     # How skills' registrations are heard, one of INTENT_APIS. "auto": the legacy Adapt and Padatious topics when
-    # the installed ovos-core is older than 3.7, else INTENT-4. Never both: ovos-workshop 9 emits both families.
+    # the installed ovos-workshop is older than 9, else INTENT-4. Never both: ovos-workshop 9 emits both families.
     intent_api: str = "auto"
     speech: SpeechOptions = field(default_factory=SpeechOptions)
 
@@ -163,10 +165,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         self.rebuild_lock = threading.Lock()
         self.skills_ready = threading.Event()  # rebuilding mid-load trains on a partial set, so wait for core
         self.confirm_loaded = None  # None: unknown (trust the config); False: hold silently instead of asking
-        legacy = uses_legacy_topics(settings.intent_api, installed_core_version())
-        self.registry = IntentRegistry(bus, on_change=self.schedule, subscribe=not legacy)
-        self.legacy = LegacyIntentSource(bus, self.registry, settings.lang) if legacy else None
-        self.registry.add_ocp_templates(settings.lang)
+        self._hear_intents()
         for topic in SPEAK_TOPICS:
             bus.on(topic, self._on_speak)
         for topic in OUTCOME_TOPICS:
@@ -175,6 +174,17 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         bus.on(SWITCHBOARD_IS_READY, self._on_is_ready)
         if start:
             threading.Thread(target=self._startup, daemon=True, name="switchboard-startup").start()
+
+    def _hear_intents(self):
+        """Create the registry and what feeds it: its own INTENT-4 listeners, or the legacy topics' adapter."""
+        core, workshop = installed_core_version(), installed_workshop_version()
+        legacy = uses_legacy_topics(self.settings.intent_api, workshop)
+        LOG.info("switchboard hears intents on %s (intent_api %s; ovos-core %s, ovos-workshop %s)",
+                 "the legacy Adapt and Padatious topics" if legacy else "the INTENT-4 topics",
+                 self.settings.intent_api, core or NOT_INSTALLED, workshop or NOT_INSTALLED)
+        self.registry = IntentRegistry(self.bus, on_change=self.schedule, subscribe=not legacy)
+        self.legacy = LegacyIntentSource(self.bus, self.registry, self.settings.lang) if legacy else None
+        self.registry.add_ocp_templates(self.settings.lang)
 
     def shutdown(self):
         """Cancel pending rebuilds and detach from the bus."""
@@ -269,7 +279,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
 
     def _startup(self):
         try:
-            if not self.legacy:  # a core before 3.7 has no listing to answer with
+            if not self.legacy:  # stable ovos-core 2.x has no listing to answer with
                 self.registry.sync(self.settings.bus_timeout_s)
         except Exception:
             LOG.exception("initial intent sync failed; relying on registration broadcasts")

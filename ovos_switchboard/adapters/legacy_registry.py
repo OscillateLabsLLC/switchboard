@@ -1,8 +1,8 @@
-"""Intent source adapter for ovos-core before 3.7 (stable 2.x), which has no INTENT-4 bus API.
+"""Intent source adapter for skills on ovos-workshop before 9 (stable ovos-core 2.x), which do not send INTENT-4.
 
 There, skills announce intents to the matching engines: `padatious:register_intent` for templates, and for Adapt
 `register_vocab` (one message per phrase or regex) plus `register_intent` (the serialized intent). This adapter
-records them in the IntentRegistry in INTENT-4 shape, so everything after the registry is the same on both cores.
+records them in the IntentRegistry in INTENT-4 shape, so everything after the registry is the same on both stacks.
 
 Two things differ from INTENT-4 and stay inside this adapter:
   - A template handler listens on `skill_id:name.intent`. The registry holds the canonical `name` (what the schema
@@ -10,9 +10,10 @@ Two things differ from INTENT-4 and stay inside this adapter:
   - Adapt vocabulary names carry the skill id's letters ("skill_idWeather"). They are stripped, also from regex
     group names, so match data has the keys the skill reads.
 
-ovos-workshop 9 still emits these topics next to the INTENT-4 ones: use this adapter instead of the registry's own
-listeners, never with them. These cores cannot list what is already registered, so the adapter must be listening
-before skills load (ovos-core loads pipeline plugins first).
+ovos-workshop 9 still emits these topics next to the INTENT-4 ones, but leaves out vocabulary that INTENT-4 already
+carries: use this adapter instead of the registry's own registration listeners, never with them, and never on
+ovos-workshop 9. Nothing here asks ovos-core what is already registered, so the adapter must be listening before
+skills load (ovos-core loads pipeline plugins first).
 """
 import re
 import threading
@@ -23,29 +24,40 @@ from ovos_switchboard.core.device import vkey
 
 
 INTENT_APIS = ("auto", "intent4", "legacy")
-INTENT_API_SINCE = (3, 7)  # first ovos-core with ovos.intent.register.* / list / describe
+INTENT_API_WORKSHOP_MAJOR = 9  # first ovos-workshop whose skills send ovos.intent.register.*
 INTENT_FILE_SUFFIX = ".intent"
 REGEX_GROUP = re.compile(r"\(\?P<(\w+)>")
 LOADED_SKILLS_REQUEST, LOADED_SKILLS_REPLY = "skillmanager.list", "mycroft.skills.list"
 
 
-def installed_core_version():
-    """The ovos-core release in this environment, or None. Pipeline plugins run inside ovos-core's process."""
+def installed_version(package):
+    """The release of `package` in this environment, or None. Pipeline plugins run inside ovos-core's process."""
     try:
-        return version("ovos-core")
+        return version(package)
     except PackageNotFoundError:
         return None
 
 
-def core_lacks_intent_api(core_version):
-    """Whether that ovos-core release predates the INTENT-4 bus API. No release (None) counts as current."""
-    numbers = re.findall(r"\d+", core_version or "")
-    return len(numbers) >= 2 and (int(numbers[0]), int(numbers[1])) < INTENT_API_SINCE
+def installed_core_version():
+    """The installed ovos-core release, or None."""
+    return installed_version("ovos-core")
 
 
-def uses_legacy_topics(intent_api, core_version):
-    """Whether the `intent_api` setting means the legacy topics, given the installed core."""
-    return intent_api == "legacy" or (intent_api == "auto" and core_lacks_intent_api(core_version))
+def installed_workshop_version():
+    """The installed ovos-workshop release, or None."""
+    return installed_version("ovos-workshop")
+
+
+def workshop_lacks_intent_api(workshop_version):
+    """Whether skills on that ovos-workshop release send only the legacy topics. No release (None) counts as
+    current."""
+    major = re.match(r"\d+", workshop_version or "")
+    return bool(major) and int(major.group()) < INTENT_API_WORKSHOP_MAJOR
+
+
+def uses_legacy_topics(intent_api, workshop_version):
+    """Whether the `intent_api` setting means the legacy topics, given the installed ovos-workshop."""
+    return intent_api == "legacy" or (intent_api == "auto" and workshop_lacks_intent_api(workshop_version))
 
 
 def to_alnum(skill_id):
