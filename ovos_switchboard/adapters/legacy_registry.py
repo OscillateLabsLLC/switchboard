@@ -155,12 +155,24 @@ class LegacyIntentSource:
             parser = self.parsers.get(key)
             if parser is None:
                 return
-            names, payloads = vocab_keys(parser, skill_id), {}
-            for lang in {lang for n in names for lang in self.vocab.get(n, {})}:
-                if all(self.vocab.get(n, {}).get(lang) for n in names):
-                    payloads[lang] = self._keyword_payload(skill_id, name, lang, parser)
+            payloads = {lang: self._keyword_payload(skill_id, name, lang, parser)
+                        for lang in self._complete_langs(vocab_keys(parser, skill_id))}
         for lang, payload in payloads.items():
             self.registry.add(skill_id, name, lang, "keyword", payload)
+
+    def _complete_langs(self, names):
+        """The languages that have samples for every vocabulary key in `names`."""
+        langs = {lang for n in names for lang in self.vocab.get(n, {})}
+        return [lang for lang in langs if all(self.vocab.get(n, {}).get(lang) for n in names)]
+
+    def unrouted(self):
+        """{"skill_id:intent_name": [vocabulary names without samples]} for the keyword intents that no language
+        completes. Meaningful once skills have loaded: vocabulary may arrive after its intent."""
+        with self.lock:
+            return {f"{skill_id}:{name}": sorted(n.removeprefix(to_alnum(skill_id))
+                                                 for n in vocab_names(parser, skill_id) if not self.vocab.get(vkey(n)))
+                    for (skill_id, name), parser in self.parsers.items()
+                    if not self._complete_langs(vocab_keys(parser, skill_id))}
 
     def _keyword_payload(self, skill_id, name, lang, parser):
         prefix = to_alnum(skill_id)
@@ -235,9 +247,13 @@ def excluded_names(parser, skill_id):
     return {n if n.startswith(prefix) else prefix + n for n in parser.get("excludes") or []}
 
 
+def vocab_names(parser, skill_id):
+    """Every vocabulary name a serialized Adapt intent refers to, as registered."""
+    return ({n for n, *_ in [*(parser.get("requires") or []), *(parser.get("optional") or [])]}
+            | {n for group in parser.get("at_least_one") or [] for n in group}
+            | excluded_names(parser, skill_id))
+
+
 def vocab_keys(parser, skill_id):
     """The vocabulary table key of every name a serialized Adapt intent refers to."""
-    names = ({n for n, *_ in [*(parser.get("requires") or []), *(parser.get("optional") or [])]}
-             | {n for group in parser.get("at_least_one") or [] for n in group}
-             | excluded_names(parser, skill_id))
-    return {vkey(n) for n in names}
+    return {vkey(n) for n in vocab_names(parser, skill_id)}

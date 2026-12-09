@@ -290,6 +290,40 @@ def test_startup_does_not_wait_on_an_intent_listing_the_core_cannot_answer(bus, 
     assert not asked
 
 
+def test_skills_ready_names_the_adapt_intents_that_cannot_be_routed(bus, tmp_path, log):
+    rt = legacy_runtime(bus, tmp_path, bus_timeout_s=0.05)
+    register_all_legacy(bus)
+    needs_context = [[munged(WEATHER, name)] * 2 for name in ("Weather", "PreviousLocation")]
+    bus.emit(Message("register_intent", {**legacy_weather_intent(), "name": f"{WEATHER}:FollowUp",
+                                         "requires": needs_context, "excludes": ["Never"]}))
+    rt._skills_loaded()  # pylint: disable=protected-access
+    rt.shutdown()
+    assert log["warning"] == [
+        "1 Adapt intent(s) are not routed. Each names vocabulary that has no phrases or regex (a context keyword, "
+        "required or optional, or an excluded vocabulary without a .voc file): "
+        f"{WEATHER}:FollowUp (Never, PreviousLocation)"]
+
+
+def test_skills_ready_is_quiet_when_every_adapt_intent_is_routed(bus, tmp_path, log):
+    rt = legacy_runtime(bus, tmp_path, bus_timeout_s=0.05)
+    register_all_legacy(bus)
+    rt._skills_loaded()  # pylint: disable=protected-access
+    rt.shutdown()
+    assert not log["warning"]
+
+
+@pytest.mark.parametrize("intent_api, warned", [("legacy", True), ("intent4", False)])
+def test_starting_after_skills_loaded_says_to_restart_core(bus, tmp_path, log, intent_api, warned):
+    """The legacy registrations are not repeated, and nothing lists them (a pipeline plugin reload)."""
+    bus.on("mycroft.skills.is_ready", lambda m: bus.emit(m.response({"status": True})))
+    rt = legacy_runtime(bus, tmp_path, intent_api=intent_api, bus_timeout_s=0.05)
+    rt._startup()  # pylint: disable=protected-access
+    rt.shutdown()
+    assert [line for line in log["warning"] if "Restart ovos-core" in line] == ([
+        "ovos-core had loaded its skills before Switchboard started. Skills do not repeat their legacy "
+        "registrations, so Switchboard knows none of their intents. Restart ovos-core."] if warned else [])
+
+
 # ---- against the real stable stack (the CI job that installs ovos-core 2.1.1) ----
 
 @pytest.mark.skipif(not EXPECTED_CORE, reason="SWITCHBOARD_EXPECT_CORE is not set: no particular stack is promised")

@@ -50,6 +50,7 @@ SKILLS_INITIALIZED = "mycroft.skills.initialized"
 SKILLS_IS_READY = "mycroft.skills.is_ready"
 SWITCHBOARD_IS_READY = "mycroft.switchboard.is_ready"  # add "switchboard" to boot-finished's ready_settings
 NOT_INSTALLED = "not installed"
+NO_COMMON_LANG = "no language has all its vocabulary"
 
 
 @dataclass(frozen=True)
@@ -287,6 +288,9 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         reply = self.bus.wait_for_response(Message(SKILLS_IS_READY), f"{SKILLS_IS_READY}.response",
                                            timeout=self.settings.bus_timeout_s)
         if reply and reply.data.get("status"):  # loaded after core finished (a pipeline reload)
+            if self.legacy:
+                LOG.warning("ovos-core had loaded its skills before Switchboard started. Skills do not repeat their "
+                            "legacy registrations, so Switchboard knows none of their intents. Restart ovos-core.")
             self._skills_loaded()
 
     def _on_skills_initialized(self, _message):
@@ -298,6 +302,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         self.skills_ready.set()
         # Everything has registered by now, so the debounce would only make "I am ready" wait longer.
         self.schedule(delay=0)
+        self._warn_of_unrouted_intents()
         self._check_skills()
 
     def ready(self):
@@ -318,6 +323,14 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         if not (reply and reply.data.get("ok")):
             return None
         return {sk["skill_id"] for sk in reply.data.get("skills") or []}
+
+    def _warn_of_unrouted_intents(self):
+        unrouted = self.legacy.unrouted() if self.legacy else {}
+        if unrouted:
+            LOG.warning("%d Adapt intent(s) are not routed. Each names vocabulary that has no phrases or regex (a "
+                        "context keyword, required or optional, or an excluded vocabulary without a .voc file): %s",
+                        len(unrouted), "; ".join(f"{label} ({', '.join(names) or NO_COMMON_LANG})"
+                                                 for label, names in sorted(unrouted.items())))
 
     def _check_skills(self):
         loaded = self._loaded_skills()
