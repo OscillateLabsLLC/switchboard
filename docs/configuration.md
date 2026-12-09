@@ -90,18 +90,24 @@ ovos-workshop 9 sends INTENT-4 registrations with every ovos-core it runs on, so
 
 What is different on 2.1:
 
-- **Adapt intents that need a context keyword are not routed.** Switchboard only learns an Adapt intent in a
-  language where every vocabulary it names has phrases or a regex. ovos-workshop 9 applies the same rule.
-- **Restart ovos-core after you change the installed pipeline plugins.** This core cannot list the intents it
-  already holds, so Switchboard only knows the skills that load after it. A normal start loads Switchboard first.
-- **A start takes 60 s longer if no stock matcher trains.** After skills load, ovos-core 2.1 waits up to 60 s for
-  an answer to `mycroft.skills.train`. Padatious answers it; Switchboard does not. If you blacklist or remove
-  Padatious as advised above, expect that wait before "ready".
+- **An Adapt intent that names any vocabulary with no phrases or regex is not routed.** That is a context keyword
+  (required or optional) or an excluded vocabulary without a `.voc` file. Switchboard only learns an Adapt intent
+  in a language where every vocabulary it names has phrases or a regex; ovos-workshop 9 applies the same rule. When
+  skills have loaded, Switchboard logs one warning that lists these intents and the vocabulary they miss.
+- **Restart ovos-core after you change the installed pipeline plugins.** Switchboard only knows the skills that
+  load after it, because skills do not repeat their registrations and Switchboard cannot read them back: the Adapt
+  plugin can list its intents, but Padatious lists only intent names, not their phrases, and both are blacklisted
+  in the pipeline above. A normal start loads Switchboard first. If it started late, Switchboard logs a warning.
+- **A start waits up to 60 s each time skills load, if no stock matcher trains.** After each batch of newly loaded
+  skills (at startup, and again when the network or the GUI becomes available and more skills load), ovos-core 2.1
+  waits up to 60 s for an answer to `mycroft.skills.train`. Padatious answers it; Switchboard does not. If you
+  blacklist or remove Padatious as advised above, expect that wait before "ready", possibly more than once.
 - **The decision log has less of OVOS's outcome.** This core announces a failed utterance
   (`complete_intent_failure`) but not which intent matched.
-- **Hangup needs `--no-deps` for now.** ovos-skill-hangup 1.0.1 declares that it does not support ovos-workshop 7,
-  so `pip install ovos-skill-hangup` replaces ovos-workshop with a version that ovos-core 2.1 does not accept. The
-  skill itself loads and declines on ovos-workshop 7: `pip install --no-deps ovos-skill-hangup`.
+- **Hangup needs `--no-deps` until ovos-skill-hangup newer than 1.0.1 is released.** Version 1.0.1 declares that
+  it does not support ovos-workshop 7, so `pip install ovos-skill-hangup` replaces ovos-workshop with a version that
+  ovos-core 2.1 does not accept. The skill itself loads and declines on ovos-workshop 7:
+  `pip install --no-deps ovos-skill-hangup`.
 
 ## Settings
 
