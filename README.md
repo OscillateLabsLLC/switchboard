@@ -165,8 +165,30 @@ that survives is a change no test notices. Config is `[tool.mutmut]` in `pyproje
 
 Mutant names are `<module>.x_<function>__mutmut_<n>` (methods: `xǁ<Class>ǁ<method>`). Survivors in code that
 is not run under test, such as `add_ocp_templates` without `ocp_pipeline` installed, show gaps in coverage, not
-weak assertions. The `Mutation Testing` workflow runs weekly and on demand (its `scope` input takes the same
-globs). It reports survivors in the job summary and in the `mutation-report` artifact. It does not gate PRs.
+weak assertions.
+
+To test only the code your branch changes, as a PR run does:
+
+```sh
+python scripts/mutmut_changed_scope.py origin/main | xargs -r .venv/bin/mutmut run
+```
+
+The script maps each changed line to its function or method. A change to a class attribute selects the whole
+class. A change to other module-level code, such as a constant, selects the whole module. Imports, comments and
+blank lines select nothing. If no glob matches a mutant, mutmut stops with "nothing matches": the change has no
+code that mutmut mutates.
+
+The `Mutation Testing` workflow runs at three times:
+
+- **On a pull request** that changes `ovos_switchboard/**/*.py`, it tests only the changed code, as above. It
+  skips a PR that changes more than 10 modules, because the weekly run covers those. A new push cancels the run
+  for the previous push.
+- **Weekly** (Mondays), it tests the whole package (45–90 minutes).
+- **On demand**, it tests the globs in its `scope` input, or the whole package if `scope` is empty.
+
+It reports survivors (counts, survivors per function and the first 10 diffs) in the job summary, with every diff
+in the `mutation-report` artifact. It never fails on survivors. It fails only on errors, for example a mutmut
+crash or tests that fail on the unmutated code. It does not gate PRs.
 
 ## License
 
