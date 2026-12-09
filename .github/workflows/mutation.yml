@@ -1,0 +1,89 @@
+name: Mutation Testing
+
+# Reports surviving mutants; never gates a PR and never fails on the score.
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: >-
+          Space-separated mutant-name globs, e.g. "ovos_switchboard.core.*" or
+          "ovos_switchboard.adapters.bus_registry.*". Empty runs the whole package.
+        required: false
+        default: ""
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays 06:17 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  mutmut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      # A venv, not --system: the runner's Python is externally managed (PEP 668) and refuses installs.
+      # No decider extra: its one torch-dependent test skips cleanly, and torch would dominate install time.
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.14
+          uv pip install --python .venv/bin/python -e ".[test,dev]"
+
+      # A step timeout, not only the job's: the report steps then still run and show what finished,
+      # because mutmut saves each mutant's result as it lands.
+      - name: Run mutmut
+        timeout-minutes: 100
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -f  # the scope globs are for mutmut, not the shell
+          # shellcheck disable=SC2086  # SCOPE is a list of globs, split on purpose
+          .venv/bin/mutmut run $SCOPE
+
+      - name: Report survivors
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p mutation-report
+          .venv/bin/mutmut export-cicd-stats
+          cp mutants/mutmut-cicd-stats.json mutation-report/
+          .venv/bin/mutmut results > mutation-report/results.txt
+          grep -oE '^ *[^ ]+: survived' mutation-report/results.txt | sed -E 's/^ *//; s/: survived$//' \
+            > mutation-report/survivor-names.txt || true
+          while read -r name; do
+            .venv/bin/mutmut show "$name"
+            echo
+          done < mutation-report/survivor-names.txt > mutation-report/survivor-diffs.txt
+          {
+            echo "## Mutation testing (scope: ${SCOPE:-whole package})"
+            echo
+            echo '| killed | survived | timeout | suspicious | no tests | total generated |'
+            echo '|---|---|---|---|---|---|'
+            jq -r '"| \(.killed) | \(.survived) | \(.timeout) | \(.suspicious) | \(.no_tests) | \(.total) |"' \
+              mutants/mutmut-cicd-stats.json
+            echo
+            echo '"total generated" counts every mutant in the package; a scoped run tests only the matching ones.'
+            echo
+            echo '### Survivors per function'
+            echo
+            echo '```'
+            sed -E 's/__mutmut_[0-9]+$//' mutation-report/survivor-names.txt | sort | uniq -c | sort -rn
+            echo '```'
+            echo
+            # shellcheck disable=SC2016  # Markdown backticks, not a command substitution
+            echo 'Diffs for every survivor are in the `mutation-report` artifact (`survivor-diffs.txt`).'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SCOPE: ${{ inputs.scope }}
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: mutation-report/
