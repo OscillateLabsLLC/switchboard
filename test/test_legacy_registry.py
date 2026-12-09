@@ -33,6 +33,7 @@ from ovos_switchboard.ovos.steps import ExactStep
 from test_steps import DOUBLECHECK, HANGUP, run_pipeline
 
 
+LEGACY_LOGGER = "ovos_switchboard.adapters.legacy_registry"
 LAMP_SKILL = HA  # the schema maps this skill's turn.on, so its slot is extracted
 LAMP_SKILL_FILE = Path(__file__).parent / "fixtures" / "lamp_skill" / "skill.py"
 # Set by the CI job that installs a particular ovos-core. Without them, a detection that finds nothing would skip
@@ -157,6 +158,40 @@ def test_reloaded_skill_drops_vocabulary_it_no_longer_ships(bus, legacy):
     weather_vocab(bus, "Location", "in seattle")
     bus.emit(Message("register_intent", legacy_weather_intent()))
     assert legacy.registry.definitions()[WEATHER][0]["definition"]["vocab"]["weather"] == ["climate"]
+
+
+def test_reloaded_skill_drops_vocabulary_that_no_intent_names_any_more(bus, legacy):
+    register_all_legacy(bus)
+    bus.emit(Message("detach_intent", {"intent_name": f"{WEATHER}:HandleCurrentWeather"}))
+    bus.emit(Message("detach_skill", {"skill_id": WEATHER}))
+    weather_vocab(bus, "Weather", "climate")
+    weather_vocab(bus, "Location", "in seattle")
+    bus.emit(Message("register_intent", legacy_weather_intent()))
+    assert legacy.registry.definitions()[WEATHER][0]["definition"]["vocab"]["weather"] == ["climate"]
+
+
+@pytest.mark.parametrize("field, value", [
+    ("requires", "Weather"), ("requires", [[None, None]]), ("requires", [[]]), ("optional", [[""]]),
+    ("optional", {"Location": 1}), ("at_least_one", "Weather"), ("at_least_one", [None]),
+    ("at_least_one", [["Weather", None]]), ("excludes", 5), ("excludes", [None])])
+def test_malformed_adapt_intent_is_refused_and_does_not_break_the_others(bus, legacy, caplog, field, value):
+    """Every later register_vocab looks at every stored intent, so one bad one would stop them all."""
+    bus.emit(Message("register_intent", {**legacy_weather_intent(), "name": f"{WEATHER}:Broken", field: value}))
+    bus.emit(Message("register_intent", legacy_weather_intent()))
+    weather_vocab(bus, "Weather", "weather")
+    weather_vocab(bus, "Location", "in seattle")
+    assert [d["intent_name"] for d in legacy.registry.definitions()[WEATHER]] == ["HandleCurrentWeather"]
+    assert [r.getMessage() for r in caplog.records if r.name == LEGACY_LOGGER] == [
+        f"ignoring the Adapt intent {WEATHER}:Broken: its '{field}' is malformed"]
+
+
+def test_detach_skill_cleans_up_even_when_a_stored_intent_is_unusable(bus, legacy):
+    register_all_legacy(bus)
+    legacy.parsers[(HA, "Broken")] = {"requires": 5}
+    bus.emit(Message("detach_skill", {"skill_id": HA}))
+    assert HA not in legacy.registry.definitions()
+    assert legacy.dispatch_label(f"{HA}:turn.on") == f"{HA}:turn.on"
+    assert not [key for key in legacy.parsers if key[0] == HA]
 
 
 @pytest.mark.parametrize("workshop_version, lacks", [("7.0.6", True), ("8.0.0", True), ("0.1.7", True),

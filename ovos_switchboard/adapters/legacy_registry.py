@@ -15,6 +15,7 @@ carries: use this adapter instead of the registry's own registration listeners, 
 ovos-workshop 9. Nothing here asks ovos-core what is already registered, so the adapter must be listening before
 skills load (ovos-core loads pipeline plugins first).
 """
+import logging
 import re
 import threading
 from importlib.metadata import PackageNotFoundError, version
@@ -23,6 +24,7 @@ from ovos_switchboard.adapters.bus_registry import skill_of
 from ovos_switchboard.core.device import vkey
 
 
+LOG = logging.getLogger(__name__)
 INTENT_APIS = ("auto", "intent4", "legacy")
 INTENT_API_WORKSHOP_MAJOR = 9  # first ovos-workshop whose skills send ovos.intent.register.*
 INTENT_FILE_SUFFIX = ".intent"
@@ -80,8 +82,9 @@ class LegacyIntentSource:
     def __init__(self, bus, registry, default_lang="en-us"):
         self.bus, self.registry, self.default_lang = bus, registry, default_lang
         self.lock = threading.RLock()
-        # vkey(prefixed vocabulary name) -> {lang: {phrase or regex: None}} (dicts as ordered sets). vkey, because
-        # a .voc file registers as "...Helloworldkeyword" and the intent names it "...HelloWorldKeyword".
+        # vkey(prefixed vocabulary name) -> {lang: {phrase or regex: the skill that registered it}}, in the order
+        # registered. vkey, because a .voc file registers as "...Helloworldkeyword" and the intent names it
+        # "...HelloWorldKeyword".
         self.vocab = {}
         self.parsers = {}  # (skill_id, intent_name) -> the serialized Adapt intent
         self.topics = {}   # canonical label -> the topic the skill's handler listens on, where they differ
@@ -126,7 +129,7 @@ class LegacyIntentSource:
         with self.lock:
             for name, sample in entries.items():
                 if name and sample:
-                    self.vocab.setdefault(name, {}).setdefault(lang, {})[sample] = None
+                    self.vocab.setdefault(name, {}).setdefault(lang, {})[sample] = skill_of(message)
             waiting = [key for key, parser in self.parsers.items() if entries.keys() & vocab_keys(parser, key[0])]
         for key in waiting:
             self._register(key)
@@ -135,6 +138,10 @@ class LegacyIntentSource:
         skill_id, _, name = (message.data.get("name") or "").rpartition(":")
         skill_id = skill_id or skill_of(message)
         if not (skill_id and name):
+            return
+        field = malformed_field(message.data)
+        if field:  # every later register_vocab reads every stored intent: a bad one would stop them all
+            LOG.warning("ignoring the Adapt intent %s:%s: its '%s' is malformed", skill_id, name, field)
             return
         with self.lock:
             self.parsers[(skill_id, name)] = dict(message.data)
@@ -183,13 +190,42 @@ class LegacyIntentSource:
         skill_id = skill_of(message)
         if not skill_id:
             return
-        with self.lock:
-            for key in [k for k in self.parsers if k[0] == skill_id]:
-                for name in vocab_keys(self.parsers.pop(key), skill_id):
-                    self.vocab.pop(name, None)  # a reloaded skill registers its vocabulary again
-            for label in [label for label in self.topics if label.startswith(f"{skill_id}:")]:
-                del self.topics[label]
-        self.registry.remove(skill_id)
+        try:
+            with self.lock:
+                for label in [label for label in self.topics if label.startswith(f"{skill_id}:")]:
+                    del self.topics[label]
+                parsers = [self.parsers.pop(key) for key in [k for k in self.parsers if k[0] == skill_id]]
+                # A reloaded skill registers its vocabulary again. What its intents name goes too: a
+                # register_vocab without a skill id in its context has no owner.
+                self.vocab = without_samples_of(self.vocab, skill_id)
+                for name in set().union(*(vocab_keys(p, skill_id) for p in parsers)):
+                    self.vocab.pop(name, None)
+        finally:
+            self.registry.remove(skill_id)
+
+
+def without_samples_of(vocab, skill_id):
+    """The vocabulary table without what `skill_id` registered, and without the names and languages that empties."""
+    kept = {name: {lang: {sample: owner for sample, owner in samples.items() if owner != skill_id}
+                   for lang, samples in langs.items()} for name, langs in vocab.items()}
+    return {name: {lang: samples for lang, samples in langs.items() if samples}
+            for name, langs in kept.items() if any(langs.values())}
+
+
+def malformed_field(parser):
+    """The first field of a serialized Adapt intent that is not the shape Adapt serializes, or None."""
+    def names(value):
+        return isinstance(value, (list, tuple)) and all(isinstance(n, str) and n for n in value)
+
+    def name_pairs(value):  # [[name, attribute], ...]: only the name is read
+        return isinstance(value, (list, tuple)) and all(
+            isinstance(pair, (list, tuple)) and pair and names(pair[:1]) for pair in value)
+
+    def name_groups(value):
+        return isinstance(value, (list, tuple)) and all(names(group) for group in value)
+
+    shapes = {"requires": name_pairs, "optional": name_pairs, "at_least_one": name_groups, "excludes": names}
+    return next((field for field, well_formed in shapes.items() if not well_formed(parser.get(field) or [])), None)
 
 
 def excluded_names(parser, skill_id):
@@ -201,7 +237,7 @@ def excluded_names(parser, skill_id):
 
 def vocab_keys(parser, skill_id):
     """The vocabulary table key of every name a serialized Adapt intent refers to."""
-    names = ({n for n, *_ in (parser.get("requires") or []) + (parser.get("optional") or [])}
+    names = ({n for n, *_ in [*(parser.get("requires") or []), *(parser.get("optional") or [])]}
              | {n for group in parser.get("at_least_one") or [] for n in group}
              | excluded_names(parser, skill_id))
     return {vkey(n) for n in names}
