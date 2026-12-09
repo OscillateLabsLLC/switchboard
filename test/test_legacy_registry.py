@@ -151,6 +151,36 @@ def test_detached_intents_and_skills_stop_training_the_router(bus, legacy):
     assert legacy.dispatch_label(f"{DATETIME}:what_time_is_it") == f"{DATETIME}:what_time_is_it"
 
 
+def test_unloading_one_skill_leaves_the_others(bus, legacy):
+    register_all_legacy(bus)
+    bus.emit(Message("detach_skill", {"skill_id": DATETIME}))
+    assert sorted(legacy.registry.definitions()) == sorted([HA, WEATHER, DATA])
+
+
+def test_unloaded_skills_intent_does_not_return_with_its_vocabulary(bus, legacy):
+    register_all_legacy(bus)
+    bus.emit(Message("detach_skill", {"skill_id": WEATHER}))
+    weather_vocab(bus, "Weather", "weather")
+    weather_vocab(bus, "Location", "in seattle")
+    assert WEATHER not in legacy.registry.definitions()
+
+
+def test_unloading_a_skill_keeps_the_topics_of_a_skill_whose_id_starts_the_same(bus, legacy):
+    for skill_id in ("skill-a", "skill-a.x"):
+        bus.emit(Message("padatious:register_intent",
+                         {"name": f"{skill_id}:go.intent", "samples": ["go"], "lang": "en-US"}))
+    bus.emit(Message("detach_skill", {"skill_id": "skill-a"}))
+    assert legacy.dispatch_label("skill-a.x:go") == "skill-a.x:go.intent"
+    assert legacy.dispatch_label("skill-a:go") == "skill-a:go"
+
+
+def test_runtime_that_shut_down_no_longer_hears_legacy_registrations(bus, tmp_path):
+    rt = legacy_runtime(bus, tmp_path)
+    rt.shutdown()
+    register_all_legacy(bus)
+    assert HA not in rt.registry.definitions()
+
+
 def test_reloaded_skill_drops_vocabulary_it_no_longer_ships(bus, legacy):
     register_all_legacy(bus)
     bus.emit(Message("detach_skill", {"skill_id": WEATHER}))
@@ -355,7 +385,8 @@ def lamp_skill_fixture(bus, tmp_path, monkeypatch):
 @on_legacy_stack
 def test_real_skill_registrations_reach_the_registry(lamp_skill):
     rt, _ = lamp_skill
-    template, keyword = sorted(rt.registry.definitions()[LAMP_SKILL], key=lambda d: d["method"], reverse=True)
+    by_name = {d["intent_name"]: d for d in rt.registry.definitions()[LAMP_SKILL]}
+    template, keyword = by_name["turn.on"], by_name["CurrentWeather"]
     assert (template["intent_name"], template["lang"]) == ("turn.on", "en-us")
     assert template["definition"]["samples"] == ["turn on (the|my|) {entity}", "switch {entity} on"]
     rule = keyword["definition"]
@@ -364,6 +395,17 @@ def test_real_skill_registrations_reach_the_registry(lamp_skill):
     assert rule["vocab"]["weatherkeyword"] == ["weather", "forecast"], "registered as ...Weatherkeyword"
     assert sorted(rule["vocab"]["location"]) == ["in london", "in paris", "in seattle"]
     assert rule["regex"] == {"city": ["for (?P<City>.+)"]}
+
+
+@on_legacy_stack
+def test_real_skill_one_of_and_excluded_vocabulary_reach_the_registry(lamp_skill):
+    """ovos-workshop 7 sends the excluded name without the skill's prefix, and its vocabulary with it."""
+    rt, _ = lamp_skill
+    rule = {d["intent_name"]: d["definition"] for d in rt.registry.definitions()[LAMP_SKILL]}["Dim"]
+    assert rule["steps"] == [["one_of", ["Brighter", "Dimmer"]]]
+    assert rule["vocab"] == {"brighter": ["brighter"], "dimmer": ["dimmer"]}
+    registered = rt.registry.entries[(LAMP_SKILL, "Dim", "en-us", "keyword")]["definition"]
+    assert registered["excluded"] == [{"name": "Ceiling", "samples": ["ceiling"]}]
 
 
 @on_legacy_stack
