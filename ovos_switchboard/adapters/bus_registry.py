@@ -32,6 +32,16 @@ def skill_of(message):
     return message.data.get("skill_id") or message.context.get("skill_id")
 
 
+def intent_names_of(message, skill_id):
+    """The names the message's intent may be registered under: as sent, and without its own skill's prefix.
+
+    ovos-workshop 9.10's disable_intent deregisters `skill_id:name`, then `skill_id:name_<lang>`, which is no
+    registered name and so matches nothing.
+    """
+    name = message.data.get("intent_name")
+    return {name, name.removeprefix(f"{skill_id}:")} if name and skill_id else set()
+
+
 class IntentRegistry:
     """The default session's registered intents, kept current from bus broadcasts."""
     def __init__(self, bus, on_change=lambda: None, subscribe=True):
@@ -76,11 +86,12 @@ class IntentRegistry:
         self.add(data["skill_id"], data["intent_name"], data["lang"], method, data)
 
     def _on_deregister(self, message):
-        skill_id, name = skill_of(message), message.data.get("intent_name")
+        skill_id = skill_of(message)
+        names = intent_names_of(message, skill_id)
         lang = (message.data.get("lang") or "").lower()
-        if session_of(message) != DEFAULT_SESSION or not (skill_id and name):
+        if session_of(message) != DEFAULT_SESSION or not names:
             return
-        self._drop(lambda k: k[0] == skill_id and k[1] == name and (not lang or k[2] == lang))
+        self._drop(lambda k: k[0] == skill_id and k[1] in names and (not lang or k[2] == lang))
 
     def _on_skill_deregister(self, message):
         skill_id = skill_of(message)
@@ -88,12 +99,13 @@ class IntentRegistry:
             self._drop(lambda k: k[0] == skill_id)
 
     def _on_enable_disable(self, message):
-        skill_id, name = skill_of(message), message.data.get("intent_name")
+        skill_id = skill_of(message)
+        names = intent_names_of(message, skill_id)
         if session_of(message) != DEFAULT_SESSION:
             return
         enabled = message.msg_type.endswith(".enable")
         with self.lock:
-            hits = [e for k, e in self.entries.items() if k[0] == skill_id and k[1] == name]
+            hits = [e for k, e in self.entries.items() if k[0] == skill_id and k[1] in names]
             for e in hits:
                 e["enabled"] = enabled
         if hits:
