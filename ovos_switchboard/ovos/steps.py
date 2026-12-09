@@ -152,8 +152,8 @@ class SwitchboardStep(PipelinePlugin):
             self._log(verdict, "delegate", turn, ms, f"delegated to {skill_id}'s own pipeline step")
             return None
         self._log(verdict, "dispatch", turn, ms)
-        return IntentHandlerMatch(match_type=verdict.label, match_data=dict(verdict.match_data),
-                                  skill_id=skill_id, utterance=turn.utterance)
+        return IntentHandlerMatch(match_type=self.runtime.dispatch_label(verdict.label),
+                                  match_data=dict(verdict.match_data), skill_id=skill_id, utterance=turn.utterance)
 
     def _hangup(self, verdict, utterance, reason=None, extra=None):  # pylint: disable=R0913
         skill_id = self.runtime.settings.hangup_skill_id
@@ -166,7 +166,7 @@ class SwitchboardStep(PipelinePlugin):
         """Consumed, not passed: returning None would let a later stock step (Adapt, Padatious) run it anyway."""
         turn.record.held = True
         self._log(verdict, "held", turn, ms, HELD_REASON)
-        held = {"held_intent": verdict.intent, "held_label": verdict.label}
+        held = {"held_intent": verdict.intent, "held_label": self.runtime.dispatch_label(verdict.label)}
         # A dispatch to a skill that isn't loaded is silent too, but leaves ovos-core waiting out its handler timeout.
         if self.runtime.settings.high_risk != "confirm" or self.runtime.confirm_loaded is False:
             return self._hangup(verdict, turn.utterance, HELD_REASON, held)

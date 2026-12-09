@@ -34,7 +34,8 @@ def skill_of(message):
 
 class IntentRegistry:
     """The default session's registered intents, kept current from bus broadcasts."""
-    def __init__(self, bus, on_change=lambda: None):
+    def __init__(self, bus, on_change=lambda: None, subscribe=True):
+        """`subscribe` False leaves the INTENT-4 topics alone: another adapter feeds the registry (add, remove)."""
         self.bus, self.on_change = bus, on_change
         self.lock = threading.Lock()
         self.entries = {}  # (skill_id, intent_name, lang, method) -> {"enabled": bool, "definition": payload}
@@ -45,7 +46,7 @@ class IntentRegistry:
             "ovos.skill.deregister": self._on_skill_deregister,
             "ovos.intent.enable": self._on_enable_disable,
             "ovos.intent.disable": self._on_enable_disable,
-        }
+        } if subscribe else {}
         for topic, handler in self.handlers.items():
             bus.on(topic, handler)
 
@@ -59,6 +60,10 @@ class IntentRegistry:
         with self.lock:
             self.entries[(skill_id, intent_name, lang.lower(), method)] = {"enabled": True, "definition": payload}
         self.on_change()
+
+    def remove(self, skill_id, intent_name=None):
+        """Forget one intent of a skill (every language and method), or without a name all of them."""
+        self._drop(lambda k: k[0] == skill_id and intent_name in (None, k[1]))
 
     def _on_register(self, message):
         data = message.data

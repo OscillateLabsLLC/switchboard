@@ -148,7 +148,9 @@ uv venv && uv pip install -e ".[test,dev]"
 ```
 
 `scripts/check_harness.py <switchboard-eval checkout>` checks that this package still makes exactly the decisions
-that were measured. Python 3.11-3.14, ovos-core 3.7+ (OVOS-PIPELINE-1, INTENT-4).
+that were measured. Python 3.11-3.14, ovos-core 3.7+ (OVOS-PIPELINE-1, INTENT-4). Stable ovos-core 2.1 also works,
+through the registrations skills send to Adapt and Padatious; [docs/configuration.md](docs/configuration.md#stable-ovos-core-21)
+lists what differs there.
 
 ## License
 

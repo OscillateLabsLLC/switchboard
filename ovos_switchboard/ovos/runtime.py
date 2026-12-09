@@ -16,6 +16,13 @@ from typing import ClassVar
 from ovos_switchboard.adapters.bus_registry import IntentRegistry, session_of
 from ovos_switchboard.adapters.decision_log import DecisionLog
 from ovos_switchboard.adapters.dialog_files import installed_dialog_lines
+from ovos_switchboard.adapters.legacy_registry import (
+    INTENT_APIS,
+    LegacyIntentSource,
+    installed_core_version,
+    loaded_skills,
+    uses_legacy_topics,
+)
 from ovos_switchboard.adapters.model_cache import ModelCache
 from ovos_switchboard.core.context import SpeechContext
 from ovos_switchboard.core.device import Device
@@ -66,9 +73,14 @@ class Settings:  # pylint: disable=too-many-instance-attributes  # one field per
     # Skills whose own pipeline step must dispatch them: a Switchboard verdict for one passes to that step instead.
     # OCP's handlers need match data only OCP's matcher adds ("media_type"), so ocp:play crashed when we dispatched.
     delegate_skills: tuple = ("ocp",)
+    # How skills' registrations are heard, one of INTENT_APIS. "auto": the legacy Adapt and Padatious topics when
+    # the installed ovos-core is older than 3.7, else INTENT-4. Never both: ovos-workshop 9 emits both families.
+    intent_api: str = "auto"
     speech: SpeechOptions = field(default_factory=SpeechOptions)
 
     def __post_init__(self):
+        if self.intent_api not in INTENT_APIS:
+            raise ValueError(f"intent_api must be one of {INTENT_APIS}, got {self.intent_api!r}")
         if self.mode not in MODES:
             raise ValueError(f"switchboard mode must be one of {MODES}, got {self.mode!r}")
         if self.high_risk not in HIGH_RISK_POLICIES:  # a typo must not quietly mean "allow"
@@ -151,7 +163,9 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         self.rebuild_lock = threading.Lock()
         self.skills_ready = threading.Event()  # rebuilding mid-load trains on a partial set, so wait for core
         self.confirm_loaded = None  # None: unknown (trust the config); False: hold silently instead of asking
-        self.registry = IntentRegistry(bus, on_change=self.schedule)
+        legacy = uses_legacy_topics(settings.intent_api, installed_core_version())
+        self.registry = IntentRegistry(bus, on_change=self.schedule, subscribe=not legacy)
+        self.legacy = LegacyIntentSource(bus, self.registry, settings.lang) if legacy else None
         self.registry.add_ocp_templates(settings.lang)
         for topic in SPEAK_TOPICS:
             bus.on(topic, self._on_speak)
@@ -168,6 +182,8 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
             if self.timer:
                 self.timer.cancel()
         self.registry.shutdown()
+        if self.legacy:
+            self.legacy.shutdown()
         for topic in SPEAK_TOPICS:
             self.bus.remove(topic, self._on_speak)
         for topic in OUTCOME_TOPICS:
@@ -233,6 +249,10 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         """Addressee context for `utterance` from the assistant's recent speech."""
         return self.speech.features(utterance, session_id)
 
+    def dispatch_label(self, label):
+        """The bus topic ovos-core must emit to reach the handler of the intent the router calls `label`."""
+        return self.legacy.dispatch_label(label) if self.legacy else label
+
     def record(self, message, utterance):
         """One record per utterance round. Every matcher in a round receives the same Message object."""
         key, now = (id(message), utterance), time.monotonic()
@@ -249,7 +269,8 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
 
     def _startup(self):
         try:
-            self.registry.sync(self.settings.bus_timeout_s)
+            if not self.legacy:  # a core before 3.7 has no listing to answer with
+                self.registry.sync(self.settings.bus_timeout_s)
         except Exception:
             LOG.exception("initial intent sync failed; relying on registration broadcasts")
         from ovos_bus_client.message import Message
@@ -277,13 +298,21 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         # OVOS readiness protocol: ovos-skill-boot-finished asks each name in its ready_settings.
         self.bus.emit(message.response({"status": self.ready()}))
 
-    def _check_skills(self):
+    def _loaded_skills(self):
+        """The loaded skill ids, or None when ovos-core does not say."""
+        if self.legacy:
+            return loaded_skills(self.bus, self.settings.bus_timeout_s)
         from ovos_bus_client.message import Message
         reply = self.bus.wait_for_response(Message("ovos.skills.list", {}), "ovos.skills.list.response",
                                            timeout=self.settings.bus_timeout_s)
         if not (reply and reply.data.get("ok")):
+            return None
+        return {sk["skill_id"] for sk in reply.data.get("skills") or []}
+
+    def _check_skills(self):
+        loaded = self._loaded_skills()
+        if loaded is None:
             return
-        loaded = {sk["skill_id"] for sk in reply.data.get("skills") or []}
         if self.settings.hangup_skill_id not in loaded:
             LOG.error("%s is not loaded: Switchboard's declines will go nowhere. Install the Hangup skill.",
                       self.settings.hangup_skill_id)

@@ -80,6 +80,28 @@ Switchboard is. To make the announcement wait, add `"switchboard"` to the boot-f
 {"ready_settings": ["skills", "switchboard"]}
 ```
 
+## Stable ovos-core 2.1
+
+Switchboard also runs on stable ovos-core 2.1 with ovos-workshop 7. That core has no INTENT-4 bus API, so
+Switchboard reads the registrations that skills send to Adapt and Padatious (`register_vocab`, `register_intent`,
+`padatious:register_intent`, `detach_intent`, `detach_skill`). The steps, their order and every decision rule are
+the same. `intent_api` `auto` selects this when the installed ovos-core is older than 3.7.
+
+What is different on 2.1:
+
+- **Adapt intents that need a context keyword are not routed.** Switchboard only learns an Adapt intent in a
+  language where every vocabulary it names has phrases or a regex. ovos-workshop 9 applies the same rule.
+- **Restart ovos-core after you change the installed pipeline plugins.** This core cannot list the intents it
+  already holds, so Switchboard only knows the skills that load after it. A normal start loads Switchboard first.
+- **A start takes 60 s longer if no stock matcher trains.** After skills load, ovos-core 2.1 waits up to 60 s for
+  an answer to `mycroft.skills.train`. Padatious answers it; Switchboard does not. If you blacklist or remove
+  Padatious as advised above, expect that wait before "ready".
+- **The decision log has less of OVOS's outcome.** This core announces a failed utterance
+  (`complete_intent_failure`) but not which intent matched.
+- **Hangup needs `--no-deps` for now.** ovos-skill-hangup 1.0.1 declares that it does not support ovos-workshop 7,
+  so `pip install ovos-skill-hangup` replaces ovos-workshop with a version that ovos-core 2.1 does not accept. The
+  skill itself loads and declines on ovos-workshop 7: `pip install --no-deps ovos-skill-hangup`.
+
 ## Settings
 
 Shared settings go under `intents.switchboard`; each step's settings go under its pipeline id, and a step can
@@ -96,6 +118,7 @@ override the shared `mode`.
 | shared | `delegate_skills` | `["ocp"]` | skills whose own pipeline step must handle them |
 | shared | `wake_phrases` | the listener's active hotwords | stripped from the start of an utterance before matching |
 | shared | `bus_timeout_s` | 10 | each startup query to ovos-core |
+| shared | `intent_api` | `auto` | how skills' intents are heard: `intent4` (ovos-core 3.7+), `legacy` (the Adapt and Padatious topics, for ovos-core 2.1) or `auto` (`legacy` when the installed ovos-core is older than 3.7). Never set `legacy` on ovos-core 3.7: its skills send both, and the legacy topics carry less |
 | shared | `echo_window_s` | 60 | how recent the assistant's speech must be to count as an echo |
 | shared | `speech_history_s`, `speech_lines_max` | 600, 64 | how much of the assistant's speech is kept per session |
 | shared | `record_ttl_s`, `records_max` | 30, 64 | per-utterance bookkeeping; keep `record_ttl_s` above the longest pipeline round |
