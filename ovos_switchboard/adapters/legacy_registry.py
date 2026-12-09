@@ -54,10 +54,13 @@ def to_alnum(skill_id):
 
 
 def loaded_skills(bus, timeout_s):
-    """The skill ids ovos-core's skill manager has loaded, or None when it does not answer."""
+    """The skill ids ovos-core's skill manager has loaded, or None when it does not answer. Its reply also lists
+    the skills that failed to load or were deactivated, with "active" False."""
     from ovos_bus_client.message import Message
     reply = bus.wait_for_response(Message(LOADED_SKILLS_REQUEST), LOADED_SKILLS_REPLY, timeout=timeout_s)
-    return set(reply.data) if reply else None
+    if not reply:
+        return None
+    return {skill_id for skill_id, state in reply.data.items() if isinstance(state, dict) and state.get("active")}
 
 
 class LegacyIntentSource:

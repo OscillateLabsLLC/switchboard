@@ -24,6 +24,7 @@ from ovos_switchboard.adapters.legacy_registry import (
     LegacyIntentSource,
     core_lacks_intent_api,
     installed_core_version,
+    loaded_skills,
 )
 from ovos_switchboard.ovos.runtime import Settings, SwitchboardRuntime
 from ovos_switchboard.ovos.steps import ExactStep
@@ -197,6 +198,13 @@ def test_startup_check_asks_the_skill_manager_which_skills_are_loaded(bus, tmp_p
     rt._check_skills()  # pylint: disable=protected-access
     rt.shutdown()
     assert rt.confirm_loaded is loaded
+
+
+def test_skill_that_failed_to_load_does_not_count_as_loaded(bus):
+    """ovos-core 2.1.1's send_skill_list keeps failed and deactivated loaders, with "active" False."""
+    bus.on("skillmanager.list", lambda _m: bus.emit(Message("mycroft.skills.list", {
+        WEATHER: {"active": True, "id": WEATHER}, DOUBLECHECK: {"active": False, "id": DOUBLECHECK}})))
+    assert loaded_skills(bus, timeout_s=1) == {WEATHER}
 
 
 def test_startup_does_not_wait_on_an_intent_listing_the_core_cannot_answer(bus, tmp_path):
