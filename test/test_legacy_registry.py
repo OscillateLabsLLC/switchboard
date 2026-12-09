@@ -1,5 +1,6 @@
 """ovos-workshop before 9 (stable ovos-core 2.x): intents arrive on the Adapt and Padatious topics, not INTENT-4."""
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
@@ -22,6 +23,7 @@ from conftest import (
 from ovos_switchboard.adapters.bus_registry import IntentRegistry
 from ovos_switchboard.adapters.legacy_registry import (
     LegacyIntentSource,
+    installed_core_version,
     installed_workshop_version,
     loaded_skills,
     workshop_lacks_intent_api,
@@ -33,8 +35,13 @@ from test_steps import DOUBLECHECK, HANGUP, run_pipeline
 
 LAMP_SKILL = HA  # the schema maps this skill's turn.on, so its slot is extracted
 LAMP_SKILL_FILE = Path(__file__).parent / "fixtures" / "lamp_skill" / "skill.py"
-on_legacy_stack = pytest.mark.skipif(not workshop_lacks_intent_api(installed_workshop_version()),
-                                     reason="needs an installed ovos-workshop older than 9 (the stable 2.x stack)")
+# Set by the CI job that installs a particular ovos-core. Without them, a detection that finds nothing would skip
+# the real-skill tests below and leave that job green.
+EXPECTED_CORE = os.environ.get("SWITCHBOARD_EXPECT_CORE")
+EXPECTED_INTENT_API = os.environ.get("SWITCHBOARD_EXPECT_INTENT_API")
+on_legacy_stack = pytest.mark.skipif(
+    EXPECTED_INTENT_API != "legacy" and not workshop_lacks_intent_api(installed_workshop_version()),
+    reason="needs an installed ovos-workshop older than 9 (the stable 2.x stack)")
 with_workshop = pytest.mark.skipif(installed_workshop_version() is None, reason="needs an installed ovos-workshop")
 
 
@@ -249,6 +256,15 @@ def test_startup_does_not_wait_on_an_intent_listing_the_core_cannot_answer(bus, 
 
 
 # ---- against the real stable stack (the CI job that installs ovos-core 2.1.1) ----
+
+@pytest.mark.skipif(not EXPECTED_CORE, reason="SWITCHBOARD_EXPECT_CORE is not set: no particular stack is promised")
+def test_the_promised_stack_is_installed_and_detected(bus, tmp_path, monkeypatch):
+    assert installed_core_version() == EXPECTED_CORE
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_workshop_version", installed_workshop_version)
+    rt = legacy_runtime(bus, tmp_path, intent_api="auto")
+    rt.shutdown()
+    assert ("legacy" if rt.legacy else "intent4") == EXPECTED_INTENT_API
+
 
 @pytest.fixture(name="lamp_skill")
 def lamp_skill_fixture(bus, tmp_path, monkeypatch):
