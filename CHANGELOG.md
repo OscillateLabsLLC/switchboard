@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.0](https://github.com/OscillateLabsLLC/switchboard/compare/v1.1.3...v1.2.0) (2026-12-10)
+
+
+### Features
+
+* support stable ovos-core 2.1 through the legacy intent topics ([babe16e](https://github.com/OscillateLabsLLC/switchboard/commit/babe16e4de65bb258b9689c2a336599c8e1fb93a))
+* support stable ovos-core 2.1 through the legacy intent topics ([406124c](https://github.com/OscillateLabsLLC/switchboard/commit/406124c9b4abe3e0e4bb6240b8aa1458962d70a6))
+
+
+### Bug Fixes
+
+* choose the intent API from ovos-workshop, not ovos-core ([8ecad07](https://github.com/OscillateLabsLLC/switchboard/commit/8ecad07ea9afe62c3c0fc6898eda2996a9ec27da))
+* count only active skills as loaded on ovos-core 2.1 ([0427133](https://github.com/OscillateLabsLLC/switchboard/commit/0427133f79bacdbb65a008acba02ac27fcbf2f34))
+* drop intents deregistered under their skill-prefixed name ([d71e915](https://github.com/OscillateLabsLLC/switchboard/commit/d71e91563bd1d39bdf34e49d83d5d3eefd4e1763))
+* forget all of an unloaded skill's vocabulary and refuse malformed Adapt intents ([7767e08](https://github.com/OscillateLabsLLC/switchboard/commit/7767e0899d26189e9a330fc65f5ae998d495342e))
+* remove intents deregistered with a skill-prefixed name ([01ec292](https://github.com/OscillateLabsLLC/switchboard/commit/01ec292ca8a119a387eaaea598d386ed647e854a))
+* warn about Adapt intents that cannot be routed and about a late start ([093b5b7](https://github.com/OscillateLabsLLC/switchboard/commit/093b5b7b9f13773f2e08199986cbb589ccf4439d))
+
+
+### Documentation
+
+* require ovos-skill-hangup 1.0.2 on ovos-core 2.1 instead of --no-deps ([ede478f](https://github.com/OscillateLabsLLC/switchboard/commit/ede478f1f8476accc70e3d3edc8afd36b59dec81))
+* require ovos-skill-hangup 1.0.2 on ovos-core 2.1 instead of --no-deps ([c63abd9](https://github.com/OscillateLabsLLC/switchboard/commit/c63abd97cd654e46c4aa5e1855424a296096dcda))
+* say precisely what differs on stable ovos-core 2.1 ([5648f99](https://github.com/OscillateLabsLLC/switchboard/commit/5648f999e1ec413e8a32a647f879f4e1bf61398d))
+
 ## [1.1.3](https://github.com/OscillateLabsLLC/switchboard/compare/v1.1.2...v1.1.3) (2026-11-26)
 
 
