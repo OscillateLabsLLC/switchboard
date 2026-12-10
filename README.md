@@ -152,6 +152,46 @@ that were measured. Python 3.11-3.14, ovos-core 3.7+ (OVOS-PIPELINE-1, INTENT-4)
 ovos-workshop 7 also works, through the registrations skills send to Adapt and Padatious;
 [docs/configuration.md](docs/configuration.md#stable-ovos-core-21) lists what differs there.
 
+### Mutation testing
+
+[mutmut](https://github.com/boxed/mutmut) changes the code one small edit at a time and runs the tests. A mutant
+that survives is a change no test notices. Config is `[tool.mutmut]` in `pyproject.toml`; the work tree is
+`mutants/` (gitignored).
+
+```sh
+.venv/bin/mutmut run "ovos_switchboard.adapters.bus_registry.*"   # one module; no argument = whole package
+.venv/bin/mutmut results                                          # survivors (and other non-killed mutants)
+.venv/bin/mutmut show <mutant name>                               # the diff of one mutant
+.venv/bin/mutmut browse                                           # interactive viewer
+```
+
+Mutant names are `<module>.x_<function>__mutmut_<n>` (methods: `xǁ<Class>ǁ<method>`). Survivors in code that
+is not run under test, such as `add_ocp_templates` without `ocp_pipeline` installed, show gaps in coverage, not
+weak assertions.
+
+To test only the code your branch changes, as a PR run does:
+
+```sh
+python scripts/mutmut_changed_scope.py origin/main | xargs -r .venv/bin/mutmut run
+```
+
+The script maps each changed line to its function or method. A change to a class attribute selects the whole
+class. A change to other module-level code, such as a constant, selects the whole module. Imports, comments and
+blank lines select nothing. If no glob matches a mutant, mutmut stops with "nothing matches": the change has no
+code that mutmut mutates.
+
+The `Mutation Testing` workflow runs at three times:
+
+- **On a pull request** that changes `ovos_switchboard/**/*.py`, it tests only the changed code, as above. It
+  skips a PR that changes more than 10 modules, because the weekly run covers those. A new push cancels the run
+  for the previous push.
+- **Weekly** (Mondays), it tests the whole package (45–90 minutes).
+- **On demand**, it tests the globs in its `scope` input, or the whole package if `scope` is empty.
+
+It reports survivors (counts, survivors per function and the first 10 diffs) in the job summary, with every diff
+in the `mutation-report` artifact. It never fails on survivors. It fails only on errors, for example a mutmut
+crash or tests that fail on the unmutated code. It does not gate PRs.
+
 ## License
 
 Apache-2.0

@@ -37,6 +37,7 @@ test = [
     "pytest-cov",
 ]
 dev = [
+    "mutmut>=3.10",
     "pylint>=3.0.0",
     "ruff",
 ]
@@ -99,3 +100,11 @@ disable = [
 [tool.pytest.ini_options]
 testpaths = ["test"]
 addopts = "--cov=ovos_switchboard --cov-report=term-missing"
+
+[tool.mutmut]
+source_paths = ["ovos_switchboard/"]
+pytest_add_cli_args_test_selection = ["test/"]
+# test/test_mutmut_changed_scope.py loads its script from scripts/, so the mutants/ tree needs it too.
+also_copy = ["scripts/"]
+# Coverage tracing slows every mutant run and its report is noise here.
+pytest_add_cli_args = ["--no-cov"]
