@@ -104,10 +104,8 @@ What is different on 2.1:
   blacklist or remove Padatious as advised above, expect that wait before "ready", possibly more than once.
 - **The decision log has less of OVOS's outcome.** This core announces a failed utterance
   (`complete_intent_failure`) but not which intent matched.
-- **Hangup needs `--no-deps` until ovos-skill-hangup newer than 1.0.1 is released.** Version 1.0.1 declares that
-  it does not support ovos-workshop 7, so `pip install ovos-skill-hangup` replaces ovos-workshop with a version that
-  ovos-core 2.1 does not accept. The skill itself loads and declines on ovos-workshop 7:
-  `pip install --no-deps ovos-skill-hangup`.
+- **Use ovos-skill-hangup 1.0.2 or newer.** Version 1.0.1 and older declare that they do not support ovos-workshop 7,
+  so installing them replaces ovos-workshop with a version that ovos-core 2.1 does not accept.
 
 ## Settings
 
