@@ -35,6 +35,34 @@ def register_all(bus):
     bus.emit(Message("ovos.intent.register.keyword", WEATHER_KEYWORD))
 
 
+def munged(skill_id, vocab_name):
+    """A vocabulary name as ovos-workshop sends it to Adapt: prefixed with the skill id's letters."""
+    return "".join(c if c.isalnum() else "_" for c in skill_id) + vocab_name
+
+
+def register_all_legacy(bus):
+    """The same intents as register_all, the way ovos-workshop 7 skills announce them to ovos-core 2.x."""
+    for (skill_id, name), samples in TEMPLATES.items():
+        bus.emit(Message("padatious:register_intent",
+                         {"name": f"{skill_id}:{name}.intent", "samples": samples, "lang": "en-US",
+                          "file_name": f"/skills/{skill_id}/locale/en-us/{name}.intent", "blacklisted_words": []},
+                         {"skill_id": skill_id}))
+    for descriptor in WEATHER_KEYWORD["required"] + WEATHER_KEYWORD["optional"]:
+        vocab = munged(WEATHER, descriptor["name"])
+        for sample in descriptor["samples"]:
+            bus.emit(Message("register_vocab", {"entity_value": sample, "entity_type": vocab, "lang": "en-US",
+                                                "start": sample, "end": vocab}, {"skill_id": WEATHER}))
+    bus.emit(Message("register_intent", legacy_weather_intent(), {"skill_id": WEATHER}))
+
+
+def legacy_weather_intent():
+    """WEATHER_KEYWORD as the serialized Adapt intent ovos-workshop 7 emits."""
+    def pairs(descriptors):
+        return [[munged(WEATHER, d["name"])] * 2 for d in descriptors]
+    return {"name": f"{WEATHER}:{WEATHER_KEYWORD['intent_name']}", "requires": pairs(WEATHER_KEYWORD["required"]),
+            "at_least_one": [], "optional": pairs(WEATHER_KEYWORD["optional"]), "excludes": []}
+
+
 class StubLLM(LLMPort):
     """Stands in for LLMClient: scripted tool choice and gate probability."""
 
@@ -56,6 +84,12 @@ class StubLLM(LLMPort):
 @pytest.fixture(name="bus")
 def bus_fixture():
     return FakeBus()
+
+
+@pytest.fixture(autouse=True)
+def no_installed_workshop(monkeypatch):
+    """Tests choose their intent API themselves: `intent_api` "auto" must not depend on the stack under test."""
+    monkeypatch.setattr("ovos_switchboard.ovos.runtime.installed_workshop_version", lambda: None)
 
 
 @pytest.fixture(autouse=True)

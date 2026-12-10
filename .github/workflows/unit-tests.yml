@@ -12,6 +12,14 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+        ovos-core: [""]  # none installed: the tests bring their own bus
+        include:
+          # Stable ovos-core has no INTENT-4 bus API. With it installed, the legacy-topic tests run real
+          # ovos-workshop 7 skills (they skip elsewhere), on its ovos-plugin-manager, bus client and utils.
+          - python-version: "3.11"
+            ovos-core: "2.1.1"
+            intent-api: legacy
+    name: unit-tests (${{ matrix.python-version }}${{ matrix.ovos-core && format(', ovos-core {0}', matrix.ovos-core) || '' }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,7 +37,15 @@ jobs:
           uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
           uv pip install --python .venv/bin/python -e ".[test,dev,decider]"
 
+      - name: Install ovos-core ${{ matrix.ovos-core }}
+        if: matrix.ovos-core != ''
+        run: uv pip install --python .venv/bin/python -e ".[test,dev,decider]" "ovos-core==${{ matrix.ovos-core }}"
+
+      # The tests fail, not skip, when the stack this job names is not the one detected.
       - name: Run tests
+        env:
+          SWITCHBOARD_EXPECT_CORE: ${{ matrix.ovos-core }}
+          SWITCHBOARD_EXPECT_INTENT_API: ${{ matrix.intent-api }}
         run: .venv/bin/pytest
 
       - name: Ruff

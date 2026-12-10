@@ -81,7 +81,7 @@ select = [
 [tool.ruff.lint.isort]
 lines-after-imports = 2
 combine-as-imports = true
-known-first-party = ["ovos_switchboard", "conftest", "test_stages"]
+known-first-party = ["ovos_switchboard", "conftest", "test_stages", "test_steps"]
 
 [tool.pylint.format]
 max-line-length = 119

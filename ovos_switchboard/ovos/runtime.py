@@ -16,6 +16,14 @@ from typing import ClassVar
 from ovos_switchboard.adapters.bus_registry import IntentRegistry, session_of
 from ovos_switchboard.adapters.decision_log import DecisionLog
 from ovos_switchboard.adapters.dialog_files import installed_dialog_lines
+from ovos_switchboard.adapters.legacy_registry import (
+    INTENT_APIS,
+    LegacyIntentSource,
+    installed_core_version,
+    installed_workshop_version,
+    loaded_skills,
+    uses_legacy_topics,
+)
 from ovos_switchboard.adapters.model_cache import ModelCache
 from ovos_switchboard.core.context import SpeechContext
 from ovos_switchboard.core.device import Device
@@ -41,6 +49,8 @@ OUTCOME_TOPICS = ("ovos.intent.matched", "ovos.intent.unmatched", "complete_inte
 SKILLS_INITIALIZED = "mycroft.skills.initialized"
 SKILLS_IS_READY = "mycroft.skills.is_ready"
 SWITCHBOARD_IS_READY = "mycroft.switchboard.is_ready"  # add "switchboard" to boot-finished's ready_settings
+NOT_INSTALLED = "not installed"
+NO_COMMON_LANG = "no language has all its vocabulary"
 
 
 @dataclass(frozen=True)
@@ -66,9 +76,14 @@ class Settings:  # pylint: disable=too-many-instance-attributes  # one field per
     # Skills whose own pipeline step must dispatch them: a Switchboard verdict for one passes to that step instead.
     # OCP's handlers need match data only OCP's matcher adds ("media_type"), so ocp:play crashed when we dispatched.
     delegate_skills: tuple = ("ocp",)
+    # How skills' registrations are heard, one of INTENT_APIS. "auto": the legacy Adapt and Padatious topics when
+    # the installed ovos-workshop is older than 9, else INTENT-4. Never both: ovos-workshop 9 emits both families.
+    intent_api: str = "auto"
     speech: SpeechOptions = field(default_factory=SpeechOptions)
 
     def __post_init__(self):
+        if self.intent_api not in INTENT_APIS:
+            raise ValueError(f"intent_api must be one of {INTENT_APIS}, got {self.intent_api!r}")
         if self.mode not in MODES:
             raise ValueError(f"switchboard mode must be one of {MODES}, got {self.mode!r}")
         if self.high_risk not in HIGH_RISK_POLICIES:  # a typo must not quietly mean "allow"
@@ -151,8 +166,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         self.rebuild_lock = threading.Lock()
         self.skills_ready = threading.Event()  # rebuilding mid-load trains on a partial set, so wait for core
         self.confirm_loaded = None  # None: unknown (trust the config); False: hold silently instead of asking
-        self.registry = IntentRegistry(bus, on_change=self.schedule)
-        self.registry.add_ocp_templates(settings.lang)
+        self._hear_intents()
         for topic in SPEAK_TOPICS:
             bus.on(topic, self._on_speak)
         for topic in OUTCOME_TOPICS:
@@ -162,12 +176,25 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         if start:
             threading.Thread(target=self._startup, daemon=True, name="switchboard-startup").start()
 
+    def _hear_intents(self):
+        """Create the registry and what feeds it: its own INTENT-4 listeners, or the legacy topics' adapter."""
+        core, workshop = installed_core_version(), installed_workshop_version()
+        legacy = uses_legacy_topics(self.settings.intent_api, workshop)
+        LOG.info("switchboard hears intents on %s (intent_api %s; ovos-core %s, ovos-workshop %s)",
+                 "the legacy Adapt and Padatious topics" if legacy else "the INTENT-4 topics",
+                 self.settings.intent_api, core or NOT_INSTALLED, workshop or NOT_INSTALLED)
+        self.registry = IntentRegistry(self.bus, on_change=self.schedule, subscribe=not legacy)
+        self.legacy = LegacyIntentSource(self.bus, self.registry, self.settings.lang) if legacy else None
+        self.registry.add_ocp_templates(self.settings.lang)
+
     def shutdown(self):
         """Cancel pending rebuilds and detach from the bus."""
         with self.timer_lock:
             if self.timer:
                 self.timer.cancel()
         self.registry.shutdown()
+        if self.legacy:
+            self.legacy.shutdown()
         for topic in SPEAK_TOPICS:
             self.bus.remove(topic, self._on_speak)
         for topic in OUTCOME_TOPICS:
@@ -233,6 +260,10 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         """Addressee context for `utterance` from the assistant's recent speech."""
         return self.speech.features(utterance, session_id)
 
+    def dispatch_label(self, label):
+        """The bus topic ovos-core must emit to reach the handler of the intent the router calls `label`."""
+        return self.legacy.dispatch_label(label) if self.legacy else label
+
     def record(self, message, utterance):
         """One record per utterance round. Every matcher in a round receives the same Message object."""
         key, now = (id(message), utterance), time.monotonic()
@@ -249,13 +280,17 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
 
     def _startup(self):
         try:
-            self.registry.sync(self.settings.bus_timeout_s)
+            if not self.legacy:  # stable ovos-core 2.x has no listing to answer with
+                self.registry.sync(self.settings.bus_timeout_s)
         except Exception:
             LOG.exception("initial intent sync failed; relying on registration broadcasts")
         from ovos_bus_client.message import Message
         reply = self.bus.wait_for_response(Message(SKILLS_IS_READY), f"{SKILLS_IS_READY}.response",
                                            timeout=self.settings.bus_timeout_s)
         if reply and reply.data.get("status"):  # loaded after core finished (a pipeline reload)
+            if self.legacy:
+                LOG.warning("ovos-core had loaded its skills before Switchboard started. Skills do not repeat their "
+                            "legacy registrations, so Switchboard knows none of their intents. Restart ovos-core.")
             self._skills_loaded()
 
     def _on_skills_initialized(self, _message):
@@ -267,6 +302,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         self.skills_ready.set()
         # Everything has registered by now, so the debounce would only make "I am ready" wait longer.
         self.schedule(delay=0)
+        self._warn_of_unrouted_intents()
         self._check_skills()
 
     def ready(self):
@@ -277,13 +313,29 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         # OVOS readiness protocol: ovos-skill-boot-finished asks each name in its ready_settings.
         self.bus.emit(message.response({"status": self.ready()}))
 
-    def _check_skills(self):
+    def _loaded_skills(self):
+        """The loaded skill ids, or None when ovos-core does not say."""
+        if self.legacy:
+            return loaded_skills(self.bus, self.settings.bus_timeout_s)
         from ovos_bus_client.message import Message
         reply = self.bus.wait_for_response(Message("ovos.skills.list", {}), "ovos.skills.list.response",
                                            timeout=self.settings.bus_timeout_s)
         if not (reply and reply.data.get("ok")):
+            return None
+        return {sk["skill_id"] for sk in reply.data.get("skills") or []}
+
+    def _warn_of_unrouted_intents(self):
+        unrouted = self.legacy.unrouted() if self.legacy else {}
+        if unrouted:
+            LOG.warning("%d Adapt intent(s) are not routed. Each names vocabulary that has no phrases or regex (a "
+                        "context keyword, required or optional, or an excluded vocabulary without a .voc file): %s",
+                        len(unrouted), "; ".join(f"{label} ({', '.join(names) or NO_COMMON_LANG})"
+                                                 for label, names in sorted(unrouted.items())))
+
+    def _check_skills(self):
+        loaded = self._loaded_skills()
+        if loaded is None:
             return
-        loaded = {sk["skill_id"] for sk in reply.data.get("skills") or []}
         if self.settings.hangup_skill_id not in loaded:
             LOG.error("%s is not loaded: Switchboard's declines will go nowhere. Install the Hangup skill.",
                       self.settings.hangup_skill_id)

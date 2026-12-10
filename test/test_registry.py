@@ -1,6 +1,6 @@
 from ovos_bus_client.message import Message
 
-from conftest import DATETIME, HA, WEATHER, register_all
+from conftest import DATA, DATETIME, HA, WEATHER, register_all
 from ovos_switchboard.adapters.bus_registry import IntentRegistry
 
 
@@ -36,6 +36,19 @@ def test_deregistration_and_disable_remove_intents(bus):
     assert HA in reg.definitions()
     bus.emit(Message("ovos.skill.deregister", {"skill_id": DATETIME}))
     assert DATETIME not in reg.definitions()
+
+
+def test_detach_skill_removes_a_skills_intents(bus):
+    """A core without the INTENT-4 manifest never sends ovos.skill.deregister: ovos-workshop 9's shutdown sends
+    only detach_skill. A core with it sends both, so the second one must find nothing to do."""
+    registry = IntentRegistry(bus)
+    register_all(bus)
+    bus.emit(Message("detach_skill", {"skill_id": DATETIME}, {"skill_id": DATETIME}))
+    assert sorted(registry.definitions()) == sorted({HA, WEATHER, DATA})
+    changes = []
+    registry.on_change = lambda: changes.append(1)
+    bus.emit(Message("ovos.skill.deregister", {"skill_id": DATETIME}))
+    assert not changes
 
 
 def test_other_sessions_do_not_train_the_router(bus):
