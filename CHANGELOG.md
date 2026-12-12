@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.1](https://github.com/OscillateLabsLLC/switchboard/compare/v1.2.0...v1.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ci:** give mutation PR runs full history (quote fetch-depth) ([defd81c](https://github.com/OscillateLabsLLC/switchboard/commit/defd81c249d728be22a36828a8cd157849e25e11))
+* **ci:** give mutation PR runs full history (quote fetch-depth) ([0002d48](https://github.com/OscillateLabsLLC/switchboard/commit/0002d4854eb5ff5b9579b8b0d14f229d00b1727f))
+* **deps:** bump filelock to 4.x via combo-lock 0.3.2 ([2340563](https://github.com/OscillateLabsLLC/switchboard/commit/2340563d315c0538f3a818f26fb35fa6dfe50812))
+* **deps:** bump filelock to 4.x via combo-lock 0.3.2 ([1bc011d](https://github.com/OscillateLabsLLC/switchboard/commit/1bc011dbd978ca7c2eba2ba19db0a1c0908d9f58))
+
 ## [1.2.0](https://github.com/OscillateLabsLLC/switchboard/compare/v1.1.3...v1.2.0) (2026-12-10)
 
 
