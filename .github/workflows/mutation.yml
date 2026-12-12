@@ -37,7 +37,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           # The PR scope is a diff against the base branch, so a PR needs the history back to the merge base.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          # Quoted: an unquoted 0 is falsy, so `&& 0 || 1` always gave 1 (a shallow clone, no merge base).
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       - name: Choose scope
         id: scope
