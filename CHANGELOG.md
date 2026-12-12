@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.2](https://github.com/OscillateLabsLLC/switchboard/compare/v1.2.1...v1.2.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* honour requires_context and excludes_context in every stage ([f488dca](https://github.com/OscillateLabsLLC/switchboard/commit/f488dca8ded61501f8c0ba137eb7992b10a58274))
+* honour requires_context and excludes_context in every stage ([fb51509](https://github.com/OscillateLabsLLC/switchboard/commit/fb51509b577c46249c8579be20ff278672bd14f9)), closes [#33](https://github.com/OscillateLabsLLC/switchboard/issues/33)
+
 ## [1.2.1](https://github.com/OscillateLabsLLC/switchboard/compare/v1.2.0...v1.2.1) (2026-12-12)
 
 
