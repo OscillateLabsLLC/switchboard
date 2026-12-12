@@ -29,6 +29,7 @@ dependencies = [
     "ovos-plugin-manager>=2.0.0",
     "ovos-bus-client",
     "ovos-utils",
+    "ovos-spec-tools>=1.4.0a1",  # OVOS-CONTEXT-1 gate_satisfied; published as pre-releases only
 ]
 
 [project.optional-dependencies]

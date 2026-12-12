@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from ovos_plugin_manager.templates.pipeline import IntentHandlerMatch, PipelinePlugin
 
 from ovos_switchboard import data
-from ovos_switchboard.adapters.bus_registry import session_of
+from ovos_switchboard.adapters.bus_registry import session_intent_context, session_of
 from ovos_switchboard.adapters.isolated_training import train_isolated
 from ovos_switchboard.adapters.openai_llm import LLMClient, LLMEndpoint
 from ovos_switchboard.core.classifier import Classifier, model_fingerprint, training_data
@@ -70,6 +70,7 @@ class Turn:
     lang: str
     context: dict
     record: UtteranceRecord
+    intent_context: dict  # OVOS-CONTEXT-1: the session's live context, for requires_context / excludes_context
 
 
 class SwitchboardStep(PipelinePlugin):
@@ -106,7 +107,8 @@ class SwitchboardStep(PipelinePlugin):
         record = self.runtime.record(message, utterance)
         if record.held or record.delegated or (self.mode == "shadow" and record.settled_by):
             return None
-        turn = Turn(utterance, session_id, lang, self.runtime.context(utterance, session_id), record)
+        turn = Turn(utterance, session_id, lang, self.runtime.context(utterance, session_id), record,
+                    session_intent_context(message))
         if self.mode == "shadow":
             if self.off_thread_in_shadow:
                 threading.Thread(target=self._shadow, args=(stage, turn), daemon=True,
@@ -117,10 +119,10 @@ class SwitchboardStep(PipelinePlugin):
         verdict, ms = self._decide(stage, turn)
         return self._act(verdict, turn, ms)
 
-    @staticmethod
-    def _decide(stage, turn):
+    def _decide(self, stage, turn):
+        """The stage's verdict, gated: every step's dispatch, in active and shadow mode, passes through here."""
         t0 = time.perf_counter()
-        verdict = stage.decide(turn.utterance, turn.context)
+        verdict = self.runtime.gates.apply(stage.decide(turn.utterance, turn.context), turn.intent_context)
         return verdict, round((time.perf_counter() - t0) * 1000, 1)
 
     def _shadow(self, stage, turn):

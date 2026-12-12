@@ -27,6 +27,7 @@ from ovos_switchboard.adapters.legacy_registry import (
 from ovos_switchboard.adapters.model_cache import ModelCache
 from ovos_switchboard.core.context import SpeechContext
 from ovos_switchboard.core.device import Device
+from ovos_switchboard.core.gates import ContextGates
 from ovos_switchboard.core.labels import LabelSelector
 from ovos_switchboard.core.options import SpeechOptions, options_from
 from ovos_switchboard.core.schema import Schema
@@ -161,6 +162,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
                                settings.decision_log)
         self.models = ModelCache(settings.model_cache_path or None, settings.model_cache_max, settings.model_cache)
         self.builders, self.stages = {}, {}
+        self.gates = ContextGates()
         self.records, self.records_lock = {}, threading.Lock()
         self.timer, self.timer_lock = None, threading.Lock()
         self.rebuild_lock = threading.Lock()
@@ -236,6 +238,7 @@ class SwitchboardRuntime:  # pylint: disable=too-many-instance-attributes  # the
         if not definitions or not self.builders:
             return
         t0 = time.perf_counter()
+        self.gates = ContextGates(definitions)
         device = Device.from_definitions(definitions, self.settings.lang)
         resolver = LabelResolver(LabelSelector(device, self.schema), SlotExtractor(device, self.schema))
         build = Build(definitions, device, resolver, self.schema, self.settings.lang, self.wake)

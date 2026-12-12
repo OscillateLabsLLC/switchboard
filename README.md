@@ -70,6 +70,9 @@ log, then find the rule below.
 - Questions meant for the assistant go on to common_qa.
 
 **Always**
+- A follow-up intent ("tell me more") runs only when the earlier turn it needs happened. If a skill declares
+  `requires_context` or `excludes_context` and the session's context does not agree, no step picks that intent, and
+  later steps get the speech.
 - High-risk requests (unlock, open the garage, shut down, clear data) are held. With Doublecheck, the assistant asks
   first.
 - Requests for OCP go to OCP's own step, which adds data its handlers need.

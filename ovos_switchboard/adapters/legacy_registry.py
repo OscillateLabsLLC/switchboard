@@ -22,6 +22,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from ovos_switchboard.adapters.bus_registry import skill_of
 from ovos_switchboard.core.device import vkey
+from ovos_switchboard.core.gates import gate_fields
 
 
 LOG = logging.getLogger(__name__)
@@ -120,7 +121,8 @@ class LegacyIntentSource:
         if name != topic_name:
             self.topics[f"{skill_id}:{name}"] = f"{skill_id}:{topic_name}"
         self.registry.add(skill_id, name, lang, "template",
-                          {"skill_id": skill_id, "intent_name": name, "lang": lang, "samples": list(samples)})
+                          {"skill_id": skill_id, "intent_name": name, "lang": lang, "samples": list(samples),
+                           **gate_fields(message.data)})
 
     def _on_vocab(self, message):
         data, lang = message.data, message.data.get("lang") or self.default_lang
@@ -185,7 +187,8 @@ class LegacyIntentSource:
                 "required": [descriptor(n) for n, *_ in parser.get("requires") or []],
                 "optional": [descriptor(n) for n, *_ in parser.get("optional") or []],
                 "one_of": [[descriptor(n) for n in group] for group in parser.get("at_least_one") or []],
-                "excluded": [descriptor(n) for n in sorted(excluded_names(parser, skill_id))]}
+                "excluded": [descriptor(n) for n in sorted(excluded_names(parser, skill_id))],
+                **gate_fields(parser)}
 
     def _on_detach_intent(self, message):
         skill_id, _, topic_name = (message.data.get("intent_name") or "").rpartition(":")
