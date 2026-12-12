@@ -866,6 +866,15 @@ wheels = [
 ]
 
 [[package]]
+name = "linguatag"
+version = "7.4.0a1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/ee/d3e07e8d371a9623f66c35efd9338a074606cc4a2ff87c7796aec0c9ecc8/linguatag-7.4.0a1.tar.gz", hash = "sha256:80003c67629d0c15e058a806089e536787aa07f1da1320fe78b11489d0a01741", size = 455619, upload-time = "2026-12-11T07:45:47.549Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/03/24/51b7f681b67fab4e89de6048083281a93b4dcfd00e106c2e6e1dca62eccc/linguatag-7.4.0a1-py3-none-any.whl", hash = "sha256:7d3b44649d00fb9af2d9bb3f79db9e3b5eabea6778f7e33eb3b1e8587331f3b4", size = 393979, upload-time = "2026-12-11T07:45:46.078Z" },
+]
+
+[[package]]
 name = "linkify-it-py"
 version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1500,6 +1509,18 @@ wheels = [
 ]
 
 [[package]]
+name = "ovos-spec-tools"
+version = "1.20.0a1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "linguatag" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/43/1c/5684e28afd651152ce645ca3caa605298f1849b8f23326709a658ff6c9e2/ovos_spec_tools-1.20.0a1.tar.gz", hash = "sha256:e9b1e3e7b2227c4e6272ee0d8df7438f56fab684693562d089bc0042a4cb657c", size = 150416, upload-time = "2026-12-07T23:39:15.53Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2d/a6/48cceed45776902389d678e979ce35ce09d9d34b020ca7aa030cfdd416b1/ovos_spec_tools-1.20.0a1-py3-none-any.whl", hash = "sha256:cf40c8294ad99f564b68a72c4ec0ffa2e3d325e2846e8009de4daf89947723aa", size = 77487, upload-time = "2026-12-07T23:39:14.008Z" },
+]
+
+[[package]]
 name = "ovos-switchboard-pipeline-plugin"
 source = { editable = "." }
 dependencies = [
@@ -1507,6 +1528,7 @@ dependencies = [
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "ovos-bus-client" },
     { name = "ovos-plugin-manager" },
+    { name = "ovos-spec-tools" },
     { name = "ovos-utils" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
@@ -1536,6 +1558,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "ovos-bus-client" },
     { name = "ovos-plugin-manager", specifier = ">=2.0.0" },
+    { name = "ovos-spec-tools", specifier = ">=1.4.0a1" },
     { name = "ovos-utils" },
     { name = "pylint", marker = "extra == 'dev'", specifier = ">=3.0.0" },
     { name = "pytest", marker = "extra == 'test'" },

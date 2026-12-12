@@ -12,6 +12,7 @@ import os
 import threading
 
 from ovos_switchboard.core.device import adapt_definition
+from ovos_switchboard.core.gates import gate_fields, intent_context_of
 
 
 DEFAULT_SESSION = "default"
@@ -25,6 +26,11 @@ def session_of(message):
     """The message's session id, or the default session."""
     sess = message.context.get("session")
     return sess.get("session_id", DEFAULT_SESSION) if isinstance(sess, dict) else DEFAULT_SESSION
+
+
+def session_intent_context(message):
+    """The OVOS-CONTEXT-1 intent_context the message's session carries, or {}."""
+    return intent_context_of(message.context.get("session"))
 
 
 def skill_of(message):
@@ -158,7 +164,8 @@ class IntentRegistry:
         return added
 
     def definitions(self):
-        """{skill_id: [definition, ...]} in the router's manifest shape; keyword intents become method "adapt"."""
+        """{skill_id: [definition, ...]} in the router's manifest shape; keyword intents become method "adapt".
+        Gate declarations (requires_context / excludes_context) sit beside "definition": the adapt shape has none."""
         with self.lock:
             items = sorted((k, dict(e)) for k, e in self.entries.items() if e["enabled"])
         out = {}
@@ -167,5 +174,5 @@ class IntentRegistry:
             definition = adapt_definition(payload) if method == "keyword" else payload
             out.setdefault(skill_id, []).append({"skill_id": skill_id, "intent_name": name, "lang": lang,
                                                  "method": "adapt" if method == "keyword" else "template",
-                                                 "definition": definition})
+                                                 "definition": definition, **gate_fields(payload)})
         return out
